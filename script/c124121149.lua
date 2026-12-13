@@ -5,13 +5,12 @@ function s.initial_effect(c)
 	c:EnableReviveLimit()
 	--링크 소환: 레벨 4 이하의 "스크랩" 몬스터 1장
 	Link.AddProcedure(c,s.matfilter,1,1)
-	--①: 특수 소환했을 경우, 패 / 덱의 "스크랩" 카드를 3장까지 묘지로 보내고 발동
+	--①: 패 / 덱에서 카드명이 다른 "스크랩" 카드 3장을 묘지로 보내고 발동 (기동 효과)
 	local e1=Effect.CreateEffect(c)
 	e1:SetDescription(aux.Stringid(id,0))
 	e1:SetCategory(CATEGORY_DESTROY)
-	e1:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O)
-	e1:SetProperty(EFFECT_FLAG_DELAY)
-	e1:SetCode(EVENT_SPSUMMON_SUCCESS)
+	e1:SetType(EFFECT_TYPE_IGNITION)
+	e1:SetRange(LOCATION_MZONE)
 	e1:SetCountLimit(1,id)
 	e1:SetCost(s.descost)
 	e1:SetTarget(s.destg)
@@ -37,15 +36,15 @@ function s.matfilter(c,lc,sumtype,tp)
 	return c:IsSetCard(0x24,lc,sumtype,tp) and c:IsLevelBelow(4)
 end
 
---① 코스트: 패 / 덱의 "스크랩" 카드 1~3장을 묘지로
+--① 코스트: 패 / 덱의 "스크랩" 카드 3장을 묘지로 (같은 이름의 카드는 1장까지)
 function s.costfilter(c)
 	return c:IsSetCard(0x24) and c:IsAbleToGraveAsCost()
 end
 function s.descost(e,tp,eg,ep,ev,re,r,rp,chk)
-	if chk==0 then return Duel.IsExistingMatchingCard(s.costfilter,tp,LOCATION_HAND|LOCATION_DECK,0,1,nil) end
-	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_TOGRAVE)
-	local g=Duel.SelectMatchingCard(tp,s.costfilter,tp,LOCATION_HAND|LOCATION_DECK,0,1,3,nil)
-	Duel.SendtoGrave(g,REASON_COST)
+	local g=Duel.GetMatchingGroup(s.costfilter,tp,LOCATION_HAND|LOCATION_DECK,0,nil)
+	if chk==0 then return aux.SelectUnselectGroup(g,e,tp,3,3,aux.dncheck,0) end
+	local sg=aux.SelectUnselectGroup(g,e,tp,3,3,aux.dncheck,1,tp,HINTMSG_TOGRAVE)
+	Duel.SendtoGrave(sg,REASON_COST)
 end
 function s.destg(e,tp,eg,ep,ev,re,r,rp,chk)
 	if chk==0 then return Duel.IsExistingMatchingCard(nil,tp,LOCATION_ONFIELD,0,1,nil) end

@@ -1,9 +1,10 @@
 --스크랩 네스트
 local s,id=GetID()
 function s.initial_effect(c)
-	--①: 이하의 효과에서 1개를 선택하고 발동
+	--①: 묘지 / 제외 상태의 "스크랩" 카드를 전부 덱 / 엑스트라 덱으로 되돌리고, 그 후 1개를 선택하고 적용할 수 있다
 	local e1=Effect.CreateEffect(c)
 	e1:SetDescription(aux.Stringid(id,0))
+	e1:SetCategory(CATEGORY_TODECK+CATEGORY_DISABLE+CATEGORY_DESTROY+CATEGORY_SPECIAL_SUMMON)
 	e1:SetType(EFFECT_TYPE_ACTIVATE)
 	e1:SetCode(EVENT_FREE_CHAIN)
 	e1:SetHintTiming(0,TIMING_STANDBY_PHASE|TIMING_MAIN_END|TIMINGS_CHECK_MONSTER_E)
@@ -26,126 +27,82 @@ function s.initial_effect(c)
 end
 s.listed_series={0x24}
 
---●1: 덱의 "스크랩" 몬스터 (자신 또는 상대 필드 중 한쪽에 특수 소환 가능)
-function s.spfilter1(c,e,tp)
-	if not (c:IsSetCard(0x24) and c:IsMonster()) then return false end
-	local b1=Duel.GetLocationCount(tp,LOCATION_MZONE)>0
-		and c:IsCanBeSpecialSummoned(e,0,tp,false,false,POS_FACEUP,tp)
-	local b2=Duel.GetLocationCount(1-tp,LOCATION_MZONE,tp)>0
-		and c:IsCanBeSpecialSummoned(e,0,tp,false,false,POS_FACEUP,1-tp)
-	return b1 or b2
-end
---●2: 엑스트라 덱의 "스크랩" 싱크로 몬스터
-function s.spfilter2(c,e,tp)
-	return c:IsSetCard(0x24) and c:IsType(TYPE_SYNCHRO)
-		and c:IsCanBeSpecialSummoned(e,SUMMON_TYPE_SYNCHRO,tp,false,false)
-		and Duel.GetLocationCountFromEx(tp,tp,nil,c)>0
-end
---●3: 덱으로 되돌릴 "스크랩" 카드 / 무효로 할 앞면 표시 카드
+--① 되돌릴 "스크랩" 카드 (묘지 / 앞면 제외)
 function s.tdfilter(c)
 	return c:IsSetCard(0x24) and (c:IsLocation(LOCATION_GRAVE) or c:IsFaceup()) and c:IsAbleToDeck()
 end
+--●무효로 하고 파괴할 앞면 표시 카드
 function s.negfilter(c)
 	return c:IsFaceup() and c:IsNegatable()
 end
-
+--●엑스트라 덱의 "스크랩" 몬스터 (레벨이 합계보다 낮은 것)
+function s.spfilter(c,e,tp,lv)
+	return c:IsSetCard(0x24) and c:HasLevel() and c:GetLevel()<lv
+		and c:IsCanBeSpecialSummoned(e,0,tp,false,false)
+		and Duel.GetLocationCountFromEx(tp,tp,nil,c)>0
+end
 function s.target(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk==0 then return Duel.IsExistingMatchingCard(s.tdfilter,tp,LOCATION_GRAVE|LOCATION_REMOVED,0,1,nil) end
+	local g=Duel.GetMatchingGroup(s.tdfilter,tp,LOCATION_GRAVE|LOCATION_REMOVED,0,nil)
+	Duel.SetOperationInfo(0,CATEGORY_TODECK,g,#g,tp,0)
+	Duel.SetPossibleOperationInfo(0,CATEGORY_DISABLE,nil,1,PLAYER_ALL,LOCATION_ONFIELD)
+	Duel.SetPossibleOperationInfo(0,CATEGORY_DESTROY,nil,1,PLAYER_ALL,LOCATION_ONFIELD)
+	Duel.SetPossibleOperationInfo(0,CATEGORY_SPECIAL_SUMMON,nil,1,tp,LOCATION_EXTRA)
+end
+function s.activate(e,tp,eg,ep,ev,re,r,rp)
 	local c=e:GetHandler()
-	local b1=Duel.IsExistingMatchingCard(s.spfilter1,tp,LOCATION_DECK,0,1,nil,e,tp)
-	local b2=Duel.IsExistingMatchingCard(s.spfilter2,tp,LOCATION_EXTRA,0,1,nil,e,tp)
-	local b3=Duel.IsExistingMatchingCard(s.tdfilter,tp,LOCATION_GRAVE|LOCATION_REMOVED,0,1,nil)
-		and Duel.IsExistingMatchingCard(s.negfilter,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,1,c)
-	if chk==0 then return b1 or b2 or b3 end
+	--전부 되돌린다
+	local g=Duel.GetMatchingGroup(aux.NecroValleyFilter(s.tdfilter),tp,LOCATION_GRAVE|LOCATION_REMOVED,0,nil)
+	if #g==0 or Duel.SendtoDeck(g,nil,SEQ_DECKSHUFFLE,REASON_EFFECT)==0 then return end
+	--되돌린 몬스터의 수 / 레벨 합계
+	local rg=Duel.GetOperatedGroup():Filter(Card.IsLocation,nil,LOCATION_DECK|LOCATION_EXTRA):Filter(Card.IsMonster,nil)
+	local ct=#rg
+	local lv=rg:GetSum(Card.GetLevel)
+	if ct==0 then return end
+	--그 후, 이하의 효과에서 1개를 선택하고 적용할 수 있다
+	local ng=Duel.GetMatchingGroup(s.negfilter,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,c)
+	local b1=#ng>0
+	local b2=Duel.IsExistingMatchingCard(s.spfilter,tp,LOCATION_EXTRA,0,1,nil,e,tp,lv)
+	if not (b1 or b2) then return end
+	--2: 무효로 하고 파괴 / 3: 엑스트라 덱에서 특수 소환 / 4: 적용하지 않는다
 	local op=Duel.SelectEffect(tp,
 		{b1,aux.Stringid(id,2)},
 		{b2,aux.Stringid(id,3)},
-		{b3,aux.Stringid(id,4)})
-	e:SetLabel(op)
+		{true,aux.Stringid(id,4)})
 	if op==1 then
-		e:SetCategory(CATEGORY_SPECIAL_SUMMON)
-		Duel.SetOperationInfo(0,CATEGORY_SPECIAL_SUMMON,nil,1,tp,LOCATION_DECK)
+		--●되돌린 몬스터의 수까지, 필드의 앞면 표시 카드의 효과를 무효로 하고 파괴한다
+		Duel.BreakEffect()
+		Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_NEGATE)
+		local dg=ng:Select(tp,1,math.min(ct,#ng),nil)
+		Duel.HintSelection(dg)
+		for tc in dg:Iter() do
+			Duel.NegateRelatedChain(tc,RESET_TURN_SET)
+			local e1=Effect.CreateEffect(c)
+			e1:SetType(EFFECT_TYPE_SINGLE)
+			e1:SetCode(EFFECT_DISABLE)
+			e1:SetReset(RESET_EVENT|RESETS_STANDARD)
+			tc:RegisterEffect(e1)
+			local e2=e1:Clone()
+			e2:SetCode(EFFECT_DISABLE_EFFECT)
+			e2:SetValue(RESET_TURN_SET)
+			tc:RegisterEffect(e2)
+			if tc:IsType(TYPE_TRAPMONSTER) then
+				local e3=e1:Clone()
+				e3:SetCode(EFFECT_DISABLE_TRAPMONSTER)
+				tc:RegisterEffect(e3)
+			end
+		end
+		Duel.AdjustInstantly()
+		Duel.Destroy(dg,REASON_EFFECT)
 	elseif op==2 then
-		e:SetCategory(CATEGORY_SPECIAL_SUMMON)
-		Duel.SetOperationInfo(0,CATEGORY_SPECIAL_SUMMON,nil,1,tp,LOCATION_EXTRA)
-	else
-		e:SetCategory(CATEGORY_TODECK+CATEGORY_DISABLE+CATEGORY_DESTROY)
-		Duel.SetOperationInfo(0,CATEGORY_TODECK,nil,1,tp,LOCATION_GRAVE|LOCATION_REMOVED)
-		Duel.SetPossibleOperationInfo(0,CATEGORY_DISABLE,nil,1,PLAYER_ALL,LOCATION_ONFIELD)
-		Duel.SetPossibleOperationInfo(0,CATEGORY_DESTROY,nil,1,PLAYER_ALL,LOCATION_ONFIELD)
-	end
-end
-
-function s.activate(e,tp,eg,ep,ev,re,r,rp)
-	local op=e:GetLabel()
-	if op==1 then s.op1(e,tp)
-	elseif op==2 then s.op2(e,tp)
-	else s.op3(e,tp) end
-end
-
---●덱에서 "스크랩" 몬스터 1장을 고르고, 자신이나 상대 필드에 특수 소환한다
-function s.op1(e,tp)
-	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON)
-	local tc=Duel.SelectMatchingCard(tp,s.spfilter1,tp,LOCATION_DECK,0,1,1,nil,e,tp):GetFirst()
-	if not tc then return end
-	local b1=Duel.GetLocationCount(tp,LOCATION_MZONE)>0
-		and tc:IsCanBeSpecialSummoned(e,0,tp,false,false,POS_FACEUP,tp)
-	local b2=Duel.GetLocationCount(1-tp,LOCATION_MZONE,tp)>0
-		and tc:IsCanBeSpecialSummoned(e,0,tp,false,false,POS_FACEUP,1-tp)
-	--5: 자신 필드에 특수 소환 / 6: 상대 필드에 특수 소환
-	local sel=Duel.SelectEffect(tp,
-		{b1,aux.Stringid(id,5)},
-		{b2,aux.Stringid(id,6)})
-	if not sel then return end
-	local p=(sel==1) and tp or 1-tp
-	Duel.SpecialSummon(tc,0,tp,p,false,false,POS_FACEUP)
-end
-
---●엑스트라 덱에서 "스크랩" 싱크로 몬스터 1장을 싱크로 소환으로 취급하고 특수 소환한다
-function s.op2(e,tp)
-	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON)
-	local tc=Duel.SelectMatchingCard(tp,s.spfilter2,tp,LOCATION_EXTRA,0,1,1,nil,e,tp):GetFirst()
-	if tc and Duel.SpecialSummon(tc,SUMMON_TYPE_SYNCHRO,tp,tp,false,false,POS_FACEUP)>0 then
-		tc:CompleteProcedure()
-	end
-end
-
---●묘지 / 제외 상태의 "스크랩" 카드를 임의의 수만큼 덱으로 되돌리고,
---  되돌린 수까지 필드의 앞면 표시 카드의 효과를 무효로 하고 파괴한다
-function s.op3(e,tp)
-	local c=e:GetHandler()
-	local tg=Duel.GetMatchingGroup(aux.NecroValleyFilter(s.tdfilter),tp,LOCATION_GRAVE|LOCATION_REMOVED,0,nil)
-	if #tg==0 then return end
-	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_TODECK)
-	local g=tg:Select(tp,1,#tg,nil)
-	Duel.HintSelection(g)
-	if Duel.SendtoDeck(g,nil,SEQ_DECKSHUFFLE,REASON_EFFECT)==0 then return end
-	local ct=Duel.GetOperatedGroup():FilterCount(Card.IsLocation,nil,LOCATION_DECK|LOCATION_EXTRA)
-	if ct==0 then return end
-	local ng=Duel.GetMatchingGroup(s.negfilter,tp,LOCATION_ONFIELD,LOCATION_ONFIELD,c)
-	if #ng==0 then return end
-	Duel.BreakEffect()
-	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_NEGATE)
-	local dg=ng:Select(tp,1,math.min(ct,#ng),nil)
-	Duel.HintSelection(dg)
-	for tc in dg:Iter() do
-		Duel.NegateRelatedChain(tc,RESET_TURN_SET)
-		local e1=Effect.CreateEffect(c)
-		e1:SetType(EFFECT_TYPE_SINGLE)
-		e1:SetCode(EFFECT_DISABLE)
-		e1:SetReset(RESET_EVENT|RESETS_STANDARD)
-		tc:RegisterEffect(e1)
-		local e2=e1:Clone()
-		e2:SetCode(EFFECT_DISABLE_EFFECT)
-		e2:SetValue(RESET_TURN_SET)
-		tc:RegisterEffect(e2)
-		if tc:IsType(TYPE_TRAPMONSTER) then
-			local e3=e1:Clone()
-			e3:SetCode(EFFECT_DISABLE_TRAPMONSTER)
-			tc:RegisterEffect(e3)
+		--●되돌린 몬스터의 레벨 합계보다 낮은 레벨을 가진 "스크랩" 몬스터 1장을 엑스트라 덱에서 특수 소환한다
+		Duel.BreakEffect()
+		Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON)
+		local sg=Duel.SelectMatchingCard(tp,s.spfilter,tp,LOCATION_EXTRA,0,1,1,nil,e,tp,lv)
+		if #sg>0 then
+			Duel.SpecialSummon(sg,0,tp,tp,false,false,POS_FACEUP)
 		end
 	end
-	Duel.AdjustInstantly()
-	Duel.Destroy(dg,REASON_EFFECT)
 end
 
 --② 덱의 "스크랩" 튜너
@@ -163,4 +120,19 @@ function s.thop(e,tp,eg,ep,ev,re,r,rp)
 		Duel.SendtoHand(g,nil,REASON_EFFECT)
 		Duel.ConfirmCards(1-tp,g)
 	end
+	--이 턴에, 자신은 "스크랩" 몬스터 이외의 엑스트라 덱에서 특수 소환된 몬스터의 효과를 발동할 수 없다
+	local e1=Effect.CreateEffect(e:GetHandler())
+	e1:SetDescription(aux.Stringid(id,5))
+	e1:SetType(EFFECT_TYPE_FIELD)
+	e1:SetCode(EFFECT_CANNOT_ACTIVATE)
+	e1:SetProperty(EFFECT_FLAG_PLAYER_TARGET+EFFECT_FLAG_CLIENT_HINT)
+	e1:SetTargetRange(1,0)
+	e1:SetValue(s.aclimit)
+	e1:SetReset(RESET_PHASE|PHASE_END)
+	Duel.RegisterEffect(e1,tp)
+end
+function s.aclimit(e,re,tp)
+	local rc=re:GetHandler()
+	return re:IsMonsterEffect() and rc:IsLocation(LOCATION_MZONE)
+		and rc:IsSummonLocation(LOCATION_EXTRA) and not rc:IsSetCard(0x24)
 end
