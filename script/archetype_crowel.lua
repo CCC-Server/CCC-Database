@@ -7,10 +7,22 @@ ARCHETYPE_SPIRITUAL_LIGHT_ART = 0x9d01
 ARCHETYPE_DARK_SPIRIT_ART     = 0xcd01
 ARCHETYPE_SPIRITUALIST   = 0x2d01 --reserved
 Archetype.MakeCheck(ARCHETYPE_SPIRITUAL_ART,{
-	["정령술의 사역마"]=101304022  --프리릴리즈. 정식 발매 후 갱신 필요
+	["정령술의 사역마"]=45538320
 },{
 	["령술 (령술사)"]=0xd01
 })
+Archetype.MakeCheck(SET_SPIRITUAL_EARTH_ART,{
+	["지령술사 아우스"]=160218009
+},nil)
+Archetype.MakeCheck(SET_SPIRITUAL_WATER_ART,{
+	["수령술사 에리아"]=160218010
+},nil)
+Archetype.MakeCheck(SET_SPIRITUAL_FIRE_ART,{
+	["화령술사 히타"]=160218011
+},nil)
+Archetype.MakeCheck(SET_SPIRITUAL_WIND_ART,{
+	["풍령술사 윈"]=160218012
+},nil)
 Archetype.MakeCheck(ARCHETYPE_SPIRITUAL_LIGHT_ART,{
 	["광령술-「성」"]=5037726
 },nil)
@@ -23,10 +35,10 @@ Archetype.MakeCheck(ARCHETYPE_SPIRITUALIST,{
 	--"령술사" 지정 카드가 없어서 cdb에서 생략한 부분 처리
 	["광령술사 라이너"]=124061011,
 	["암령술사 달크"]=124061012,
-	["지령술사 아우스"]=124061013,
-	["수령술사 에리아"]=124061014,
-	["화령술사 히타"]=124061015,
-	["풍령술사 윈"]=124061016,
+	["지령술사 아우스"]=160218009,
+	["수령술사 에리아"]=160218010,
+	["화령술사 히타"]=160218011,
+	["풍령술사 윈"]=160218012,
 	["정령술사의 기도"]=124061020
 },nil)
 --드리야드
